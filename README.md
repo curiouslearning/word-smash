@@ -107,6 +107,7 @@ Read and update the chain from intent to verification:
 | [Upload guide](artifacts/word-smash/UPLOAD.md) | How are packages prepared and sent to the CMS? | Operator sequence, prerequisites, dry run, and human-controlled boundaries |
 | [Content pipeline](docs/CONTENT_PIPELINE.md) | How does sheet content become a release? | Source sheet, generated files, build/preview/upload commands |
 | [Container spec](docs/reference/third-party-game-spec.md) | What does the Curious Reader container require? | Offline rules, ZIP packaging, `cr_event`, CMS upload — the container team's document |
+| [Spec gap plan](docs/SPEC_GAP_PLAN.md) | Are we current with the container spec? | What changed since v1.11, what it means for us, and the order to fix it |
 | [Container spec feedback](docs/CONTAINER_SPEC_FEEDBACK.md) | What have we asked the container team to clarify? | Open requests against the `cr_event` contract (§6) |
 
 When intent changes, review downstream documents in table order. When an

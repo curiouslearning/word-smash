@@ -107,6 +107,14 @@ for it.
 
 ## 3. How does `summary_data` behave when two language packs are installed?
 
+> **Answered (2026-12-08).** The container team's data spec v1.1 §7.5 says the
+> aggregate is kept per (child, `sub_app_id`, language — `data.lang` when
+> present) and flushed as
+> `summary_data/<cr_user_id>__<child_id>__<sub_app_id>__<lang>`. So option (a)
+> is what the container already does. The request that remains is to **say so in
+> the consolidated spec**, whose "one lifetime-aggregate document per user per
+> game" reads as though languages are merged.
+
 **What the spec says now.** §6.3: *"**`summary_data`** — one lifetime-aggregate
 document per user per game."* The document key is therefore
 `(cr_user_id, sub_app_id)`. §6.3 also gives `data` conventions for

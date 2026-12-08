@@ -69,7 +69,7 @@ You need four things everywhere: **Node.js 24**, **pnpm**, **git**, and the
 **`zip`/`unzip`** command-line tools.
 
 > **Node 24 exactly.** Not 25, not 20. Node 25 ships a built-in global
-> `localStorage` that shadows jsdom's and all 124 tests fail; Node 20 is too old
+> `localStorage` that shadows jsdom's and all 129 tests fail; Node 20 is too old
 > for jsdom 30. This is the single most common cause of a broken setup —
 > [SETUP.md](SETUP.md#why-node-24-exactly) has the detail.
 
@@ -146,14 +146,10 @@ the repo is your open project.
 The clone command is the same in all three Claude Code environments:
 
 ```bash
-git clone -b feat/content-pipeline-and-console https://github.com/tinsleygalyean/word-smash.git word-smash
+git clone https://github.com/tinsleygalyean/word-smash.git word-smash
 ```
 
-> The `-b` flag is temporary: the setup and console work lives on
-> `feat/content-pipeline-and-console` until it merges. Once it is on `main`,
-> drop `-b …` and clone the default branch. `main` and the branch differ in
-> their pnpm build-approval config, which can confuse a shared `node_modules` —
-> see [SETUP.md](SETUP.md#troubleshooting).
+> Clone the default branch, `main`. Everything described here is on it.
 
 Then open it, per environment:
 
@@ -175,7 +171,7 @@ Then open it, per environment:
 2. Clone and open in one go:
 
    ```bash
-   git clone -b feat/content-pipeline-and-console https://github.com/tinsleygalyean/word-smash.git word-smash && code word-smash
+   git clone https://github.com/tinsleygalyean/word-smash.git word-smash && code word-smash
    ```
 
    Opening the repo as your **workspace folder** is what makes this project's
@@ -225,7 +221,7 @@ What it does, in order:
 | 1 | `pnpm preflight` | Audits Node, pnpm, git, zip/unzip, dependencies, native binaries, content, ZIPs, credentials |
 | 2 | `pnpm install` | Workspace dependencies |
 | 3 | `pnpm setup:native` | Your platform's build binaries. Required off linux-x64 |
-| 4 | `pnpm run typecheck` + tests | Expect **9 test files, 124 tests passing** |
+| 4 | `pnpm run typecheck` + tests | Expect **9 test files, 129 tests passing** |
 | 5 | `pnpm game:build` | Pulls content from the Google Sheet, builds the ZIPs |
 | 6 | *optional* `pnpm env:init` | A CMS key. **Say no unless you upload releases** |
 

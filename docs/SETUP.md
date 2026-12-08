@@ -74,7 +74,7 @@ pnpm run typecheck
 pnpm --filter @workspace/word-smash run test
 ```
 
-Expect **9 test files, 124 tests passing**. If tests fail here, the cause is
+Expect **9 test files, 129 tests passing**. If tests fail here, the cause is
 almost always the Node version or the missing native binaries — re-run
 `pnpm preflight` and read it before trying anything else.
 
@@ -124,7 +124,7 @@ section explains *why* each one is required.
 ### Why Node 24, exactly
 
 - **Node 25** ships a built-in global `localStorage` that shadows jsdom's. All
-  124 tests fail with `localStorage.clear is not a function`.
+  129 tests fail with `localStorage.clear is not a function`.
 - **Node 20** is too old for jsdom 30 and fails with
   `webidl.util.markAsUncloneable is not a function`.
 
