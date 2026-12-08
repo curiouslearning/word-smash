@@ -1,13 +1,13 @@
 # Curious Reader — Third-Party Game Developer Specification
 
 **Audience:** external teams building new web games/readers for the Curious Reader container
-**Status:** v1.11 · **Last updated:** 2026-09-29
+**Status:** v1.12 · **Last updated:** 2026-12-08
 
 This is a self-contained handoff document. It tells you everything you need to
 build, package, test, and upload a game for the Curious Reader container —
 without access to the container's source code. It consolidates the container
-team's internal specifications (compatibility spec v1.4, data-collection spec
-v1.0) into one document.
+team's internal specifications (compatibility spec v1.5, data-collection spec
+v1.1) into one document — this is the only container specification you need.
 
 **Read it in order.** The sections follow the delivery pipeline:
 
@@ -47,7 +47,7 @@ Key facts about the execution context:
 - **Launch URL carries query parameters.** The container launches your game as:
 
   ```
-  file://…/<your-game-dir>/index.html?cr_lang=<langCode>[&cr_book=<bookSlug>]&cr_user_id=<id>
+  file://…/<your-game-dir>/index.html?cr_lang=<langCode>[&cr_book=<bookSlug>]&cr_user_id=<id>&cr_child_id=<id>
   ```
 
   Exactly which parameters appear is determined by the **URL template** you
@@ -58,7 +58,11 @@ Key facts about the execution context:
   |---|---|
   | `cr_lang` | The content language to load (e.g. `english`, `isixhosa`). Always present. |
 | `cr_book` | The core-content slug (e.g. a book) — present only for a 3-tier game (§5.1, Layout B). |
-  | `cr_user_id` | The container-assigned user identity, needed for data reporting (§6). Treat as opaque. |
+  | `cr_user_id` | The container-assigned **device** identity, needed for data reporting (§6). Treat as opaque. |
+  | `cr_child_id` | Which of the device's children is playing. Opaque string (currently a UUID); do not parse it. **All saved learner state must be namespaced by it — see §2.5.** |
+  | `cr_legacy_owner` | Present as `1` for exactly one child per device, to trigger the one-time adoption of pre-November-2026 save data (§2.5). |
+
+  Ignore any `cr_*` parameter you do not recognise — more may be added.
 
 - The container patches your HTML before first run (strips CDN `<script>` tags,
   Facebook Pixel blocks; stubs `navigator.serviceWorker`; rewrites webpack
@@ -186,6 +190,85 @@ crashes on a missing entry.
   executes, so synchronous DOM queries succeed.
 - Do not call `navigator.serviceWorker.register()` anywhere; if you share code
   with a PWA build, guard it: `if (window.location.protocol === 'file:') return;`
+
+### 2.5 Keep saved state per child (`cr_child_id`)  *(REQUIRED — November 2026)*
+
+Up to four children can share one device. The container tells your game which
+one is playing with **`cr_child_id=<id>`** in the launch URL, alongside
+`cr_lang` and `cr_user_id`. `cr_user_id` still identifies the *device* and is
+unchanged.
+
+The container never reads, moves or clears your storage. **Keeping children
+apart is your game's job.** Get this wrong and siblings silently overwrite each
+other's progress.
+
+1. **Read `cr_child_id` once at startup**, before any saved state is read.
+2. **When it is present, every piece of learner state** — progress, levels,
+   scores, stars, unlocked items, last position, per-learner settings — **is
+   stored under a key that includes it.** The required key form is
+   `cr:<cr_child_id>:<the key you use today>`.
+3. **When it is absent or empty, behave exactly as before** (plain keys). The
+   same build must keep working in older containers and in a plain browser.
+4. **Device state stays un-namespaced:** asset/cache flags, build or content
+   version markers, and anything the container seeds for you. Rule of thumb:
+   if it would be wrong for a sibling to inherit it, namespace it; if it
+   describes the installed files, do not.
+5. **Legacy save data.** Data saved before this rule names no child. The
+   container adds **`cr_legacy_owner=1`** for exactly one child per device —
+   the first one. Only when that flag is present, and only once per device,
+   copy each legacy learner key to that child's namespaced key **if the
+   namespaced key does not already exist**, then record `cr:legacy_adopted` =
+   the child id. Leave the legacy keys in place (an older app version may still
+   read them) and never read them again while a `cr_child_id` is present.
+   Without the flag, never read legacy keys: a new child starts from zero.
+6. **Never delete, list or read another child's keys.** A child removed in the
+   container simply stops being launched; their keys may remain.
+7. **A reset or clear-progress feature must clear only the current child's
+   keys.** A prefix sweep that catches every child is a data-loss bug.
+8. **Reporting is unchanged** — keep emitting `cr_event` payloads as in §6; the
+   container stamps the child onto every payload. But anything you *derive*
+   from saved state (levels completed, lifetime totals, `replace` values) must
+   come from the current child's namespaced state.
+
+Reference implementation — route every learner read/write through it:
+
+```js
+// childStorage.js — per-child localStorage for the Curious Reader container.
+const params = new URLSearchParams(window.location.search);
+const CHILD_ID = params.get('cr_child_id') || '';
+const LEGACY_OWNER = params.get('cr_legacy_owner') === '1';
+const ADOPTED_KEY = 'cr:legacy_adopted';
+
+const nsKey = (key) => (CHILD_ID ? `cr:${CHILD_ID}:${key}` : key);
+
+export const childStorage = {
+  getItem: (key) => localStorage.getItem(nsKey(key)),
+  setItem: (key, value) => localStorage.setItem(nsKey(key), value),
+  removeItem: (key) => localStorage.removeItem(nsKey(key)),
+};
+
+/**
+ * Call once at startup, before reading saved state, with the legacy keys that
+ * hold learner state (resolve language-dependent key names first).
+ */
+export function adoptLegacyState(legacyLearnerKeys) {
+  try {
+    if (!CHILD_ID || !LEGACY_OWNER) return;
+    if (localStorage.getItem(ADOPTED_KEY)) return;
+    for (const key of legacyLearnerKeys) {
+      const legacy = localStorage.getItem(key);
+      if (legacy !== null && localStorage.getItem(nsKey(key)) === null) {
+        localStorage.setItem(nsKey(key), legacy);
+      }
+    }
+    localStorage.setItem(ADOPTED_KEY, CHILD_ID);
+  } catch (e) { /* storage unavailable: play on with empty state */ }
+}
+```
+
+If your legacy key names depend on the language, adopt **every language's**
+keys in that one pass — enumerate `localStorage` and match your own key
+pattern — because adoption runs only once.
 
 ---
 
@@ -536,8 +619,12 @@ Every payload MUST contain exactly these top-level fields:
   ignored. Conventions for `data`: always include `type` (snake_case event
   name) and `lang`; always send `max_score` with any `score`; pick one time
   unit for durations and never change it.
-- **`summary_data`** — one lifetime-aggregate document per user per game.
-  Fields merge per `options`: `"add"` (numeric increment, default 0 base) or
+- **`summary_data`** — one lifetime-aggregate document per
+  (device, child, game, language): the container keys it
+  `<cr_user_id>__<cr_child_id>__<sub_app_id>__<lang>`, taking the language from
+  `data.lang` when you send it and otherwise from the active content language.
+  **Always send `lang`** so a game installed in two languages aggregates
+  separately. Fields merge per `options`: `"add"` (numeric increment, default 0 base) or
   `"replace"` (overwrite; the default when a field isn't listed). Example
   after each level:
 
@@ -651,6 +738,15 @@ with DevTools Network set to **Offline**:
 - [ ] Each instrumented milestone emits exactly one well-formed `cr_event` (verify by temporarily logging the JSON string in a browser run)
 - [ ] `max_score` accompanies every `score`
 - [ ] Envelope sizes stay far below 64 KB
+- [ ] Every payload carries `lang` (§6.3), and aggregates are derived from the current child's state only
+
+### 7e. Per-child state (§2.5)
+
+- [ ] Play with no `cr_child_id`, then relaunch with `&cr_child_id=A&cr_legacy_owner=1` → the earlier progress is there
+- [ ] Relaunch with `&cr_child_id=B` → starts from zero
+- [ ] Make progress as B, relaunch as A → A's progress is intact and unchanged
+- [ ] Relaunch with no `cr_child_id` → the original legacy progress, untouched since adoption
+- [ ] Any reset/clear-progress feature clears only the current child
 
 In-container verification (done with the Curious Learning team once your
 content is uploaded): each event appears in the container's diagnostic log,
@@ -1029,7 +1125,8 @@ to Curious Learning staff.
 1. Build a **standalone target**: bundler publicPath `./`, analytics/flags/Sentry stubbed out at build time, no SW registration, no `.map` files.
 2. Use the `loadBinary()` XHR loader for all local binaries on `file://`; never fetch or Cache-API local assets; `Promise.allSettled` for preloads.
 3. If using Rive: bundle both WASMs; force `rive_fallback.wasm` on `file:`.
-4. Read `cr_lang` and `cr_user_id` from `window.location.search`; Layout B games also read `cr_book`.
+4. Read `cr_lang`, `cr_user_id` and `cr_child_id` from `window.location.search`; Layout B games also read `cr_book`. Ignore unknown `cr_*` params.
+4b. **Namespace every saved learner key as `cr:<cr_child_id>:<key>` (§2.5)**, adopt legacy data once when `cr_legacy_owner=1`, and never touch another child's keys. Up to four children share a device.
 5. Per-language audio under `lang/<code>/audios/`; MP3/WAV; relative paths only, including inside JSON data.
 6. Choose the packaging layout from the content model: Layout A uses `<engine>-core.zip` (engine tier, `index.html` at root, no `lang/`) + one `<engine>-lang-<code>.zip` per language. Layout B adds `<engine>-book-<coreSlug>.zip` for illustrations/structure or other content reused across languages, plus one language ZIP per (core, language). The engine remains the engine in both layouts.
 7. Icons: true PNG, square, one per tile, uploaded alongside the language pack (not inside the ZIP).
@@ -1041,6 +1138,7 @@ to Curious Learning staff.
 ---
 
 *Changelog:*
+- *1.12 — 2026-12-08 — Claude Code — Consolidated against the container team's current internal specs (compatibility v1.5 of 2026-11-16, data-collection v1.1 of 2026-09-24), replacing the v1.4 + v1.0 basis of v1.0–v1.11. Added §2.5 "Keep saved state per child (`cr_child_id`)" — the REQUIRED per-child storage namespacing, the `cr_child_id` / `cr_legacy_owner` launch parameters, one-time legacy adoption, and the `childStorage` reference module — plus the two new rows in the §1 launch-parameter table, the §7e verification block and Appendix A item 4b. Documented in §6.3 that `summary_data` is keyed per (device, child, game, language) and that `lang` must always be sent. This document is now the single container specification carried in this repo.*
 - *1.11 — 2026-09-29 — Claude Code — Named the production CMS base URL (`https://cms.curiouslearning.net`) in the §8 prerequisites; `https://<server>` remains the placeholder throughout for non-production instances.*
 - *1.10 — 2026-09-07 — Claude Code — `upload_language_pack` now auto-adds the uploaded tile to the token owner's configured auto-add manifest (as the CMS web upload already did) and returns `autoAdded` / `autoAddManifestId`; §8.1 tool table and §8.4a updated.*
 - *1.9 — 2026-09-03 — Replit Agent — Added game-owned dotLottie support: bundled browser runtimes and relative `.lottie` archives are supported offline as opaque `application/zip` assets, with copyable binary-loading guidance, non-fatal fallback requirements, packaging examples, and desktop plus real-Android verification checks.*

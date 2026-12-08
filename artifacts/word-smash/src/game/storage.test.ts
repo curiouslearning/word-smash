@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   getProgress, saveProgress, resetProgress,
   getWordQueueForLevel, saveWordQueue, clearWordQueue,
+  initChildStorage, getChildId,
   type Progress,
 } from './storage';
 import type { WordCompletion } from './types';
@@ -16,7 +17,10 @@ function completion(wordId: string, level: number, playCount = 1): WordCompletio
   };
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  initChildStorage(''); // storage holds the active child at module scope
+});
 
 describe('progress round-trip (TC-STO-01 / TC-STO-07)', () => {
   it('saveProgress → getProgress returns an equal Progress', () => {
@@ -136,5 +140,113 @@ describe('word queue persistence (TC-ENG-05 storage half)', () => {
     expect(getWordQueueForLevel(LANG, 4)).toEqual(['sun', 'cat', 'top']);
     clearWordQueue(LANG, 4);
     expect(getWordQueueForLevel(LANG, 4)).toBeNull();
+  });
+});
+
+/**
+ * Per-child saved state — third-party-game-spec §2.5, verification block §7e.
+ * Up to four children share a device; the container namespaces nothing for us.
+ */
+describe('per-child storage (TC-STO-08..13)', () => {
+  const at = (level: number): Progress => ({
+    currentLevel: level, completions: {}, hammerStage: 0, plaques: [],
+    tutorial: { hammerDone: false },
+  });
+
+  it('TC-STO-08 uses the plain key form when no child id is present', () => {
+    initChildStorage('');
+    expect(getChildId()).toBe('');
+    saveProgress(LANG, at(5));
+    expect(localStorage.getItem(`ws_${LANG}_progress`)).not.toBeNull();
+    expect(getProgress(LANG).currentLevel).toBe(5);
+  });
+
+  it('TC-STO-09 namespaces every learner key as cr:<childId>:<key>', () => {
+    initChildStorage('child-A');
+    saveProgress(LANG, at(5));
+    saveWordQueue(LANG, 5, ['cat']);
+    expect(localStorage.getItem(`cr:child-A:ws_${LANG}_progress`)).not.toBeNull();
+    expect(localStorage.getItem(`cr:child-A:ws_${LANG}_queue_5`)).not.toBeNull();
+    // nothing written to the un-namespaced keys
+    expect(localStorage.getItem(`ws_${LANG}_progress`)).toBeNull();
+    expect(localStorage.getItem(`ws_${LANG}_queue_5`)).toBeNull();
+  });
+
+  it('TC-STO-10 keeps siblings apart: B starts from zero and cannot disturb A', () => {
+    initChildStorage('child-A');
+    saveProgress(LANG, at(7));
+    saveWordQueue(LANG, 7, ['cat', 'sun']);
+
+    initChildStorage('child-B');
+    expect(getProgress(LANG).currentLevel).toBe(1); // zero, not A's level 7
+    expect(getWordQueueForLevel(LANG, 7)).toBeNull();
+    saveProgress(LANG, at(2));
+
+    initChildStorage('child-A');
+    expect(getProgress(LANG).currentLevel).toBe(7); // untouched by B
+    expect(getWordQueueForLevel(LANG, 7)).toEqual(['cat', 'sun']);
+  });
+
+  it('TC-STO-11 adopts legacy saves once, for the legacy owner only', () => {
+    // played before §2.5: un-namespaced keys, in two languages
+    saveProgress(LANG, at(6));
+    saveWordQueue(LANG, 6, ['pig']);
+    saveProgress('otherlang', at(4));
+
+    initChildStorage('child-A', true);  // cr_legacy_owner=1
+    expect(getProgress(LANG).currentLevel).toBe(6);
+    expect(getWordQueueForLevel(LANG, 6)).toEqual(['pig']);
+    expect(getProgress('otherlang').currentLevel).toBe(4); // every language, one pass
+    expect(localStorage.getItem('cr:legacy_adopted')).toBe('child-A');
+
+    // legacy keys survive — an older build may still read them
+    expect(localStorage.getItem(`ws_${LANG}_progress`)).not.toBeNull();
+
+    // a later child never inherits, flag or not
+    initChildStorage('child-B', true);
+    expect(getProgress(LANG).currentLevel).toBe(1);
+    expect(localStorage.getItem('cr:legacy_adopted')).toBe('child-A');
+  });
+
+  it('TC-STO-12 does not adopt without the legacy-owner flag', () => {
+    saveProgress(LANG, at(6));
+    initChildStorage('child-A');
+    expect(getProgress(LANG).currentLevel).toBe(1);
+    expect(localStorage.getItem('cr:legacy_adopted')).toBeNull();
+  });
+
+  it('TC-STO-11 never overwrites a child\'s own save during adoption', () => {
+    saveProgress(LANG, at(6));          // legacy
+    initChildStorage('child-A');
+    saveProgress(LANG, at(9));          // A already has newer progress
+    initChildStorage('child-A', true);  // adoption runs now
+    expect(getProgress(LANG).currentLevel).toBe(9);
+  });
+
+  it('TC-STO-13 resetProgress wipes only the active child', () => {
+    initChildStorage('child-A');
+    saveProgress(LANG, at(7));
+    initChildStorage('child-B');
+    saveProgress(LANG, at(3));
+    saveWordQueue(LANG, 3, ['sun']);
+
+    resetProgress(LANG);                // B taps ?reset=1
+    expect(getProgress(LANG).currentLevel).toBe(1);
+    expect(getWordQueueForLevel(LANG, 3)).toBeNull();
+
+    initChildStorage('child-A');
+    expect(getProgress(LANG).currentLevel).toBe(7); // sibling untouched
+  });
+
+  it('TC-STO-13 resetProgress without a child id leaves namespaced keys alone', () => {
+    initChildStorage('child-A');
+    saveProgress(LANG, at(7));
+    initChildStorage('');
+    saveProgress(LANG, at(2));
+
+    resetProgress(LANG);
+    expect(getProgress(LANG).currentLevel).toBe(1);
+    initChildStorage('child-A');
+    expect(getProgress(LANG).currentLevel).toBe(7);
   });
 });
