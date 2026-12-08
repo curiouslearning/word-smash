@@ -119,7 +119,11 @@ this document.
 - **Sounds, never letter names.**
 - **Offline-first.** If it needs the network, it is out of scope.
 - **The child owns their progress.** The wall, the plaque finishes, and the hammer
-  are the child's growing collection, persisted on-device.
+  are the child's growing collection, persisted on-device — and they belong to
+  *that child*, not to the tablet. Up to four children share one device, so each
+  one's wall, hammer and level are kept separate (DEVSPEC §I.1.2). This is not an
+  account: the container tells us which child is playing, and nothing leaves the
+  device.
 
 ## 7. Non-goals / explicitly out of scope
 

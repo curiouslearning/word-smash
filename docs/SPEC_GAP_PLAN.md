@@ -34,10 +34,10 @@ handed out.
 
 ---
 
-## Gap 1 — Per-child saved state (`cr_child_id`) · **REQUIRED, blocking**
+## Gap 1 — Per-child saved state (`cr_child_id`) · **DONE**
 
 Spec **§2.5**, marked *REQUIRED — November 2026*. Absent from v1.11 entirely
-(zero mentions), newly folded into v1.12, and unimplemented here.
+(zero mentions), folded into v1.12, and **now implemented**.
 
 **What the container now does.** Up to four children share one device. The
 container appends **`cr_child_id=<id>`** to the launch URL alongside `cr_lang`
@@ -45,12 +45,13 @@ and `cr_user_id`. `cr_user_id` still identifies the *device*, unchanged. The
 container never touches the game's storage — keeping children apart is the
 game's job.
 
-**What we do today.** Every key is `ws_<lang>_<suffix>` with no child component,
-and [`App.tsx`](../artifacts/word-smash/src/App.tsx) reads only `cr_lang` and
-`cr_user_id`. So four siblings on one tablet share one set of progress, plaques
-and hammer stage: the second child opens the game already at level 7 with a wall
-of someone else's plaques, and the first child's progress is overwritten as the
-second plays.
+**What we did before this change.** Every key was `ws_<lang>_<suffix>` with no
+child component, and [`App.tsx`](../artifacts/word-smash/src/App.tsx) read only
+`cr_lang` and `cr_user_id`. Four siblings on one tablet shared one set of
+progress, plaques and hammer stage: the second child opened the game already at
+level 7 with a wall of someone else's plaques, and the first child's progress was
+overwritten as the second played. `resetProgress()` swept the bare `ws_<lang>_`
+prefix, so `?reset=1` wiped every sibling at once.
 
 **What §2.5 requires.**
 
@@ -74,27 +75,39 @@ state — levels completed, lifetime totals, `replace` values — must come from
 **current child's** namespaced state. The child id does **not** go in the
 envelope; the container stamps it.
 
-**Plan.**
+**What was done.**
 
-- Add `childStorage` to `src/game/storage.ts`, wrapping the existing
-  `key(lang, suffix)` helper so every learner read/write is namespaced. The spec
-  ships a reference module; our key builder is already a single choke point,
-  which makes this a contained change.
-- Keep the existing `ws_<lang>_*` form as the inner key, so the namespaced key
-  is `cr:<child>:ws_<lang>_progress`.
-- Implement `adoptLegacyState()` for the `cr_legacy_owner=1` case, guarded by
-  `cr:legacy_adopted`.
-- Audit what is learner state versus device state. Progress, completions,
-  plaques, hammer stage and the per-level word queue are learner state. There is
-  no device state today, but the distinction wants recording so it is not lost.
-- `resetProgress()` currently sweeps every key with the `ws_<lang>_` prefix —
-  it must be scoped to the current child, never a bare prefix sweep, or
-  `?reset=1` would wipe every sibling.
-- Tests: a child id namespaces reads and writes; no child id behaves exactly as
-  today; legacy adoption runs once and only with the flag; one child's reset
-  leaves another's state intact; `cr:legacy_adopted` is honoured on relaunch.
-- TESTSPEC gets the cases; DEVSPEC gets the key form and the learner/device
-  distinction.
+- [`storage.ts`](../artifacts/word-smash/src/game/storage.ts) gained an `ns()`
+  namespacing step inside its single `key(lang, suffix)` builder, so every
+  learner read and write becomes `cr:<childId>:ws_<lang>_<suffix>`. The existing
+  `ws_<lang>_*` form is kept as the inner key, and with no child id the key is
+  emitted unchanged — older containers, a plain browser and dev keep loading
+  existing saves.
+- `initChildStorage(childId, legacyOwner)` performs the one-time adoption when
+  `cr_legacy_owner=1`, guarded by `cr:legacy_adopted`. Because adoption runs
+  once, it enumerates `localStorage` and adopts **every language's** keys in that
+  one pass, and it never overwrites a key the child already has.
+- `resetProgress()` now sweeps the **namespaced** prefix, so `?reset=1` clears
+  only the child who tapped it.
+- [`App.tsx`](../artifacts/word-smash/src/App.tsx) reads `cr_child_id` and
+  `cr_legacy_owner` from the launch URL and calls `initChildStorage` as the first
+  statement of its startup effect — before the reset sweep, before `getProgress`,
+  and before `GameScene` can mount.
+- Learner versus device state is recorded in DEVSPEC §I.1.2: everything we store
+  is learner state, so the module namespaces uniformly. The sole un-namespaced
+  key we write is `cr:legacy_adopted`, which describes the device.
+- Six new tests (TC-STO-08..13, `storage.test.ts`) cover the §7e checklist:
+  plain key form without a child id, namespaced writes with one, sibling
+  isolation both ways, adoption once and only with the flag, adoption never
+  clobbering an existing save, and child-scoped reset in both directions.
+- Reporting needed no change: the child id never goes in the envelope — the
+  container stamps it — and everything we derive for `summary_data` comes from
+  the reducer, which now reads the current child's state.
+
+**Not covered by automated tests.** The in-container half of §7e — four real
+children on one tablet, and the container actually sending `cr_legacy_owner=1`
+to the first of them — still wants a manual pass with the container team, since
+nothing here can prove what the container sends.
 
 ---
 
@@ -169,8 +182,8 @@ the next game, not before the next Word Smash release.
 
 ## Suggested order
 
-1. **Gap 1** — the only blocking item, and a correctness bug today for any
-   shared device. One contained change in `storage.ts` plus tests and specs.
+1. ~~**Gap 1**~~ — **done.** One contained change in `storage.ts` plus `App.tsx`,
+   tests and the spec chain.
 2. **Gap 2** — amend the feedback doc; no code.
 3. **Gap 3** — send the feedback doc, which has never gone to the container team.
 4. **Gap 4** — before the next *new* game, not before the next release.

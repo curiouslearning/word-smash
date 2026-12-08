@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { GameScene } from './components/GameScene';
 import type { LangPack } from './game/types';
 import { initEvents, emitSessionStart } from './game/events';
-import { getProgress, resetProgress } from './game/storage';
+import { getProgress, resetProgress, initChildStorage } from './game/storage';
 
 function loadJSON<T>(url: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -45,22 +45,37 @@ function resolveAudioPaths(pack: LangPack, lang: string): LangPack {
   };
 }
 
+// Launch parameters the container appends (third-party-game-spec §1). Any
+// `cr_*` parameter we don't recognise is ignored, per §2.5 rule 8.
 function getLaunchParams() {
   const params = new URLSearchParams(window.location.search);
   return {
     lang: params.get('cr_lang') || 'english',
+    // the device identity, for reporting (§6)
     userId: params.get('cr_user_id') || '',
+    // which of the device's children is playing (§2.5); '' outside a
+    // multi-child container, which keeps the pre-November key form
+    childId: params.get('cr_child_id') || '',
+    // set for exactly one child per device, to adopt pre-§2.5 saves once
+    legacyOwner: params.get('cr_legacy_owner') === '1',
   };
 }
 
 export default function App() {
   const [langPack, setLangPack] = useState<LangPack | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { lang, userId } = getLaunchParams();
+  const { lang, userId, childId, legacyOwner } = getLaunchParams();
 
   useEffect(() => {
+    // §2.5: establish the child's storage namespace, and adopt any pre-§2.5
+    // save data, BEFORE anything reads or writes saved state. Everything
+    // below — the reset sweep, getProgress, and GameScene once it mounts —
+    // depends on this having run.
+    initChildStorage(childId, legacyOwner);
+
     // ?reset=1 (or ?cr_reset) wipes saved progress → start at level 1, then
-    // strips the flag so a normal refresh doesn't reset again.
+    // strips the flag so a normal refresh doesn't reset again. The wipe is
+    // scoped to the active child, so a sibling's progress survives it.
     const params = new URLSearchParams(window.location.search);
     if (params.has('reset') || params.has('cr_reset')) {
       resetProgress(lang);
@@ -82,7 +97,7 @@ export default function App() {
         console.error('Failed to load language pack:', e);
         setError('Failed to load game data.');
       });
-  }, [lang, userId]);
+  }, [lang, userId, childId, legacyOwner]);
 
   if (error) {
     return (

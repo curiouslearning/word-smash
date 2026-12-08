@@ -69,7 +69,7 @@ You need four things everywhere: **Node.js 24**, **pnpm**, **git**, and the
 **`zip`/`unzip`** command-line tools.
 
 > **Node 24 exactly.** Not 25, not 20. Node 25 ships a built-in global
-> `localStorage` that shadows jsdom's and all 129 tests fail; Node 20 is too old
+> `localStorage` that shadows jsdom's and all 137 tests fail; Node 20 is too old
 > for jsdom 30. This is the single most common cause of a broken setup —
 > [SETUP.md](SETUP.md#why-node-24-exactly) has the detail.
 
@@ -221,7 +221,7 @@ What it does, in order:
 | 1 | `pnpm preflight` | Audits Node, pnpm, git, zip/unzip, dependencies, native binaries, content, ZIPs, credentials |
 | 2 | `pnpm install` | Workspace dependencies |
 | 3 | `pnpm setup:native` | Your platform's build binaries. Required off linux-x64 |
-| 4 | `pnpm run typecheck` + tests | Expect **9 test files, 129 tests passing** |
+| 4 | `pnpm run typecheck` + tests | Expect **9 test files, 137 tests passing** |
 | 5 | `pnpm game:build` | Pulls content from the Google Sheet, builds the ZIPs |
 | 6 | *optional* `pnpm env:init` | A CMS key. **Say no unless you upload releases** |
 

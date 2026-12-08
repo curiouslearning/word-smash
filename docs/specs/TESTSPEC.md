@@ -136,11 +136,31 @@ Each case: **ID · what it verifies · method · trace**. Method tags: `AUTO-EXI
   advance the finish. `AUTO-TARGET`. Trace: I.5, UISPEC §5.
 - **TC-STO-05** Corrupt/malformed JSON in a key yields safe defaults, no throw.
   `AUTO-TARGET`. Trace: I.5, II.3.
-- **TC-STO-06** `resetProgress` removes every `ws_<lang>_*` key → back to level 1.
-  `AUTO-TARGET`. Trace: I.5.
+- **TC-STO-06** `resetProgress` removes every key of the **active child** for
+  the language → back to level 1, leaving siblings and unrelated keys alone.
+  `AUTO-TARGET`. Trace: I.5, I.1.2.
 - **TC-STO-07** Reopen-after-kill restores level, wall layout/z-order, hammer
   stage, finishes, tutorial flag. `MANUAL` (+ `AUTO-TARGET` via storage round-trip).
   Trace: I.5, UISPEC §5/§6.
+- **TC-STO-08** With no `cr_child_id`, keys keep the plain `ws_<lang>_*` form and
+  existing saves load unchanged. `AUTO-TARGET`. Trace: I.1.2, spec §2.5.
+- **TC-STO-09** With `cr_child_id=A`, every learner key is written as
+  `cr:A:ws_<lang>_*` and nothing is written un-namespaced. `AUTO-TARGET`.
+  Trace: I.1.2, spec §2.5.
+- **TC-STO-10** Siblings are independent: after A reaches level 7, B starts at
+  level 1 with no queue; B's play leaves A's progress and queue intact.
+  `AUTO-TARGET` (+ `MANUAL` per spec §7e). Trace: I.1.2, spec §2.5.
+- **TC-STO-11** Legacy adoption: with `cr_legacy_owner=1`, pre-§2.5 saves in
+  **every** language transfer to that child in one pass, `cr:legacy_adopted` is
+  recorded, and the legacy keys survive. A second child inherits nothing, flag
+  or not, and adoption never overwrites a save the child already has.
+  `AUTO-TARGET`. Trace: I.1.2, spec §2.5.
+- **TC-STO-12** Without `cr_legacy_owner`, a child with `cr_child_id` set
+  inherits nothing and no adoption marker is written. `AUTO-TARGET`.
+  Trace: I.1.2, spec §2.5.
+- **TC-STO-13** `resetProgress` is child-scoped both ways: as a child it leaves
+  siblings untouched; with no child id it leaves every namespaced key alone.
+  `AUTO-TARGET`. Trace: I.1.2, I.5, spec §2.5.
 
 ### 4.5 Event bridge (DEVSPEC §I.6)
 
@@ -257,12 +277,12 @@ A build is releasable when:
 | DEVSPEC / UISPEC requirement | Test case(s) |
 |---|---|
 | I.1.1 Language pack schema & rules | TC-CNT-01/02/03, TC-PKG-03 |
-| I.1.2 localStorage schema | TC-STO-01..07 |
+| I.1.2 localStorage schema (incl. per-child namespacing) | TC-STO-01..13 |
 | I.1.3 cr_event contract | TC-EVT-01..07 |
 | I.2 Engine / reducer | TC-ENG-01..05, TC-UI-01/02/05/10 |
 | I.3 Audio system | TC-AUD-01..06 |
 | I.4 Physics / scatter | TC-PHY-01..04 |
-| I.5 Storage / persistence | TC-STO-01..07, TC-UI-06/07/09 |
+| I.5 Storage / persistence | TC-STO-01..13, TC-UI-06/07/09 |
 | I.6 Event bridge | TC-EVT-01..07 |
 | I.7 Packaging pipeline | TC-PKG-01..06, TC-CNT-01 |
 | II.1 Offline `file://` constraints | TC-NFR-01/02, TC-PKG-05, TC-AUD-02 |

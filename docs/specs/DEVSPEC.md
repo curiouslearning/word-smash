@@ -114,7 +114,29 @@ by **87 MP3 files** (48 whole-word + 39 shared unit clips).
 
 ### I.1.2 `localStorage` schema
 
-Namespaced per language: keys are `ws_<lang>_<suffix>` (see `src/game/storage.ts`).
+Namespaced per **child** and per **language**: keys are
+`cr:<childId>:ws_<lang>_<suffix>` (see `src/game/storage.ts`). Below, the
+`ws_<lang>_…` forms are written without the child prefix for readability.
+
+**Per-child namespacing** is required by third-party-game-spec §2.5. Up to four
+children share one device; the container passes `cr_child_id` in the launch URL
+and never touches our storage, so separating them is the game's job. Two rules
+follow from it:
+
+- **Learner state is namespaced; device state is not.** Everything we store is
+  learner state — progress and word queues — so the whole module namespaces
+  uniformly. The one un-namespaced key we write is `cr:legacy_adopted`, which
+  describes the device.
+- **No child id ⇒ the plain key form,** unchanged, so older containers, a
+  browser and dev keep working on existing saves.
+
+`initChildStorage(childId, legacyOwner)` must run before any read or write;
+`App` calls it from the launch URL. When `cr_legacy_owner=1` (set by the
+container for exactly one child per device, the first one) it copies each
+pre-§2.5 `ws_*` key into that child's namespace **if the target is absent**,
+across every language in one pass, then records `cr:legacy_adopted`. Legacy keys
+are left in place — an older build may still read them — but are never read
+again while a child id is present, so a second child starts from zero.
 
 - `ws_<lang>_progress` → `Progress`:
   ```ts
@@ -128,6 +150,8 @@ Namespaced per language: keys are `ws_<lang>_<suffix>` (see `src/game/storage.ts
   ```
 - `ws_<lang>_queue_<level>` → `string[]` — the shuffled word-id order for the
   level in progress, so a mid-level reload resumes the same sequence.
+- `cr:legacy_adopted` → the child id that adopted the pre-§2.5 saves. Device
+  state: **not** namespaced, and written at most once per device.
 
 `WordCompletion` and `PlaqueState` (see `types.ts`):
 - `WordCompletion`: `{ wordId, ghostDone, noGhostDone, highestLevel, display, units, playCount }`.
@@ -255,7 +279,11 @@ offline-capable reporting path and makes no network calls).
   migrating legacy save shapes.
 - **Tasks:**
   - `getProgress`/`saveProgress`/`resetProgress` and the per-level word-queue
-    helpers, all namespaced `ws_<lang>_…` and wrapped in try/catch (never throw).
+    helpers, all routed through one key builder — `cr:<childId>:ws_<lang>_…` —
+    and wrapped in try/catch (never throw).
+  - `resetProgress` sweeps the **namespaced** prefix, so `?reset=1` clears only
+    the child who tapped it. A bare `ws_<lang>_` sweep would wipe every sibling
+    on the device.
   - On load, **de-dupe plaques to one-per-`wordId`**, keeping the most-recently
     touched position/z-order, and reconcile `playCount`/`highestLevel`/
     `levelsPlayed` against the authoritative `completions` record (each completion
@@ -394,7 +422,7 @@ artifacts/word-smash/                        versioned  — the game
   dist/container/*.zip                        ephemeral  — upload ZIPs
   *.tsbuildinfo                              ephemeral  — TS incremental cache
 scripts/src/upload-wordsmash.ts              versioned  — CMS MCP uploader
-localStorage ws_<lang>_*                     durable    — on-device progress
+localStorage cr:<childId>:ws_<lang>_*        durable    — per-child progress
 ```
 
 ## III.2 Tech stack & rationale
@@ -416,7 +444,12 @@ localStorage ws_<lang>_*                     durable    — on-device progress
 - **Dev:** the workflow injects `PORT` and `BASE_PATH`; the game runs at preview
   path `/` (port 23518). Do not run `pnpm dev` at the workspace root.
 - **Language:** selected via the `cr_lang` query param (defaults to `english`).
-- **User id:** read from the launch URL for `cr_user_id`; `""` if absent.
+- **User id:** read from the launch URL for `cr_user_id`; `""` if absent. This
+  identifies the **device**, not the child.
+- **Child id:** read from the launch URL for `cr_child_id`; `""` if absent,
+  which selects the un-namespaced key form (§I.1.2). `cr_legacy_owner=1`
+  triggers the one-time adoption of pre-§2.5 saves. Unrecognised `cr_*`
+  parameters are ignored.
 - **Upload secrets (optional):** `CR_CMS_SERVER_URL`, `CR_MCP_API_KEY`, and
   optional `CR_URL_TEMPLATE`; absent ⇒ the uploader dry-runs.
 

@@ -1,7 +1,71 @@
 import type { WordCompletion, PlaqueState, TutorialFlags } from './types';
 
+/**
+ * Per-child storage (third-party-game-spec §2.5, REQUIRED since Nov 2026).
+ *
+ * Up to four children share one device. The container passes `cr_child_id` in
+ * the launch URL and never touches our storage, so keeping children apart is
+ * the game's job: every learner key becomes `cr:<childId>:<the key we'd use>`.
+ * With no child id (older containers, plain browser, dev) the key form is
+ * unchanged, so existing saves keep loading.
+ *
+ * Only learner state is namespaced. We hold nothing else here — every `ws_*`
+ * key is progress or a word queue — so the whole module namespaces uniformly.
+ */
+const ADOPTED_KEY = 'cr:legacy_adopted';
+const LEGACY_PREFIX = 'ws_';
+
+let childId = '';
+
+/** Namespace a key for the active child; unchanged when no child is active. */
+function ns(k: string): string {
+  return childId ? `cr:${childId}:${k}` : k;
+}
+
 function key(lang: string, suffix: string): string {
-  return `ws_${lang}_${suffix}`;
+  return ns(`${LEGACY_PREFIX}${lang}_${suffix}`);
+}
+
+/** The active child id, or '' outside a multi-child container. */
+export function getChildId(): string {
+  return childId;
+}
+
+/**
+ * Establish the child namespace. Call once at startup, **before any saved
+ * state is read or written** — `App` does this from the launch URL.
+ *
+ * When `legacyOwner` is set (the container sets `cr_legacy_owner=1` for
+ * exactly one child per device, the first one), pre-`cr_child_id` saves are
+ * adopted into that child's namespace, once per device. Legacy keys are left
+ * in place — an older build may still read them — but are never read again
+ * while a child id is present, so a second child starts from zero.
+ *
+ * Passing an empty id restores un-namespaced behaviour.
+ */
+export function initChildStorage(id: string, legacyOwner = false): void {
+  childId = id || '';
+  if (!childId || !legacyOwner) return;
+  try {
+    if (localStorage.getItem(ADOPTED_KEY) !== null) return;
+    // Our legacy learner keys are every `ws_*` key — progress and queues, for
+    // every language. Namespaced keys start with `cr:`, so they never match,
+    // and adoption runs once, so it must cover all languages in this one pass.
+    const legacyKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LEGACY_PREFIX)) legacyKeys.push(k);
+    }
+    for (const k of legacyKeys) {
+      const value = localStorage.getItem(k);
+      if (value !== null && localStorage.getItem(ns(k)) === null) {
+        localStorage.setItem(ns(k), value);
+      }
+    }
+    localStorage.setItem(ADOPTED_KEY, childId);
+  } catch {
+    /* storage unavailable: play on with empty state */
+  }
 }
 
 export interface Progress {
@@ -138,10 +202,16 @@ export function saveProgress(lang: string, data: Progress): void {
   }
 }
 
-/** Wipe ALL saved state for a language (progress, plaques, queues) → back to level 1. */
+/**
+ * Wipe saved state for a language (progress, plaques, queues) → back to level 1.
+ *
+ * Scoped to the **active child only** (§2.5): the prefix is namespaced, so a
+ * sibling's keys — and the un-adopted legacy keys — are left alone. A bare
+ * `ws_<lang>_` sweep here would make `?reset=1` wipe every child on the device.
+ */
 export function resetProgress(lang: string): void {
   try {
-    const prefix = `ws_${lang}_`;
+    const prefix = ns(`${LEGACY_PREFIX}${lang}_`);
     const toRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
